@@ -14,7 +14,17 @@
 
 A score of 80 or more requires manual review. Otherwise, a payout is the
 requested loss less the deductible, capped by coverage. A zero payout is denied.
-The response exposes status and amounts, but no payment-reason explanation.
+The response exposes status and amounts. A `partially_paid` claim also carries
+`unpaid_cents` (requested less paid), `reason_codes` and a customer-readable
+`message`; other statuses omit these fields. `reason_codes` is ordered:
+`deductible` (deductible above zero) then `coverage_limit` (requested less
+deductible exceeds coverage). The explanation is stored at adjudication and is
+identical on retry and `get_claim`. Amounts in the message are plain integers:
+
+- `Your claim was paid less than requested: requested X cents, paid Y cents, unpaid Z cents. Reason: deductible.`
+- `... Reason: coverage limit.`
+- `... Reasons: deductible and coverage limit.`
+
 Claims and idempotent results are held in memory for the service instance.
 `contracts/claims-api.yaml` describes the intended API.
 

@@ -22,7 +22,7 @@ class ClaimsService:
             if (existing["policy_id"] != policy_id
                     or existing["requested_cents"] != requested_cents):
                 raise ValueError("Conflicting claim retry")
-            return dict(existing)
+            return self._snapshot(existing)
         policy = self.get_policy(policy_id)
         if policy["status"] != "active":
             raise ValueError("Policy is not active")
@@ -50,10 +50,44 @@ class ClaimsService:
             "paid_cents": paid_cents,
             "status": status,
         }
+        if status == "partially_paid":
+            claim.update(self._explain(requested_cents, paid_cents, policy))
         self._claims[claim_id] = claim
-        return dict(claim)
+        return self._snapshot(claim)
 
     def get_claim(self, claim_id: str) -> dict:
         if claim_id not in self._claims:
             raise LookupError(f"Claim not found: {claim_id}")
-        return dict(self._claims[claim_id])
+        return self._snapshot(self._claims[claim_id])
+
+    @staticmethod
+    def _snapshot(claim: dict) -> dict:
+        result = dict(claim)
+        if "reason_codes" in result:
+            result["reason_codes"] = list(result["reason_codes"])
+        return result
+
+    @staticmethod
+    def _explain(requested_cents: int, paid_cents: int, policy: dict) -> dict:
+        deductible = policy["deductible_cents"]
+        reasons = []
+        if deductible > 0:
+            reasons.append("deductible")
+        if requested_cents - deductible > policy["coverage_cents"]:
+            reasons.append("coverage_limit")
+        unpaid = requested_cents - paid_cents
+        suffix = {
+            ("deductible",): "Reason: deductible.",
+            ("coverage_limit",): "Reason: coverage limit.",
+            ("deductible", "coverage_limit"):
+                "Reasons: deductible and coverage limit.",
+        }[tuple(reasons)]
+        return {
+            "unpaid_cents": unpaid,
+            "reason_codes": reasons,
+            "message": (
+                f"Your claim was paid less than requested: requested "
+                f"{requested_cents} cents, paid {paid_cents} cents, "
+                f"unpaid {unpaid} cents. {suffix}"
+            ),
+        }
